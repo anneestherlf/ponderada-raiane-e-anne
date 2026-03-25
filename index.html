@@ -1,0 +1,615 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Universo Musical — Grafo de Influências</title>
+  <script src="https://d3js.org/d3.v7.min.js"></script>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+
+    body {
+      background: #04040f;
+      color: #e0e0ff;
+      font-family: 'Courier New', monospace;
+      overflow: hidden;
+      width: 100vw;
+      height: 100vh;
+      user-select: none;
+    }
+
+    #svg-main {
+      width: 100%;
+      height: 100%;
+    }
+
+    /* estilo das linhas que conectam os gêneros */
+    .link {
+      stroke-opacity: 0.4;
+      stroke-width: 1.5px;
+      fill: none;
+      transition: stroke-opacity 0.2s;
+    }
+    .link.highlighted {
+      stroke-opacity: 1;
+      stroke-width: 2.5px;
+    }
+    .link.faded {
+      stroke-opacity: 0.05;
+    }
+
+    /* estilo dos círculos que representam cada gênero */
+    .node circle {
+      cursor: grab;
+      stroke-width: 2px;
+      transition: filter 0.2s;
+    }
+    .node circle:active { cursor: grabbing; }
+    .node circle.faded { opacity: 0.15; }
+
+    .node text {
+      pointer-events: none;
+      font-size: 11px;
+      font-family: 'Courier New', monospace;
+      font-weight: bold;
+      paint-order: stroke;
+      stroke: #04040f;
+      stroke-width: 3px;
+      fill: #e0e0ff;
+    }
+    .node text.faded { opacity: 0.1; }
+
+    /* caixinha de informação que aparece ao passar o mouse */
+    #tooltip {
+      position: fixed;
+      background: rgba(10, 10, 30, 0.92);
+      border: 1px solid rgba(255,255,255,0.15);
+      border-radius: 8px;
+      padding: 10px 14px;
+      font-size: 12px;
+      pointer-events: none;
+      opacity: 0;
+      transition: opacity 0.15s;
+      max-width: 200px;
+      backdrop-filter: blur(8px);
+      z-index: 100;
+    }
+    #tooltip .tip-name {
+      font-size: 15px;
+      font-weight: bold;
+      margin-bottom: 4px;
+    }
+    #tooltip .tip-year {
+      font-size: 11px;
+      opacity: 0.6;
+      margin-bottom: 4px;
+    }
+    #tooltip .tip-desc {
+      font-size: 11px;
+      opacity: 0.85;
+      line-height: 1.4;
+    }
+
+    /* painel de legenda no canto inferior esquerdo */
+    #legend {
+      position: fixed;
+      bottom: 24px;
+      left: 24px;
+      background: rgba(10, 10, 30, 0.88);
+      border: 1px solid rgba(255,255,255,0.12);
+      border-radius: 12px;
+      padding: 16px 20px;
+      font-size: 11px;
+      backdrop-filter: blur(10px);
+      z-index: 50;
+      min-width: 220px;
+    }
+    #legend h2 {
+      font-size: 16px;
+      font-weight: bold;
+      color: #fff;
+      margin-bottom: 4px;
+      letter-spacing: 0.5px;
+    }
+    #legend .subtitle {
+      font-size: 10px;
+      color: rgba(255,255,255,0.45);
+      margin-bottom: 12px;
+      letter-spacing: 1px;
+      text-transform: uppercase;
+    }
+    .legend-item {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      margin-bottom: 6px;
+      color: rgba(255,255,255,0.75);
+    }
+    .legend-dot {
+      width: 12px;
+      height: 12px;
+      border-radius: 50%;
+      flex-shrink: 0;
+    }
+    #legend .instructions {
+      margin-top: 12px;
+      padding-top: 12px;
+      border-top: 1px solid rgba(255,255,255,0.08);
+      color: rgba(255,255,255,0.45);
+      line-height: 1.6;
+      font-size: 10px;
+    }
+    #legend .instructions span {
+      color: rgba(255,255,255,0.7);
+    }
+
+    /* painel lateral direito que mostra detalhes do gênero selecionado */
+    #info-panel {
+      position: fixed;
+      top: 24px;
+      right: 24px;
+      background: rgba(10, 10, 30, 0.88);
+      border: 1px solid rgba(255,255,255,0.12);
+      border-radius: 12px;
+      padding: 14px 18px;
+      font-size: 11px;
+      backdrop-filter: blur(10px);
+      z-index: 50;
+      max-width: 200px;
+      opacity: 0;
+      transition: opacity 0.3s;
+    }
+    #info-panel.visible { opacity: 1; }
+    #info-panel h3 { font-size: 14px; color: #fff; margin-bottom: 6px; }
+    #info-panel p { color: rgba(255,255,255,0.55); line-height: 1.5; font-size: 10px; }
+    #info-panel .connections { margin-top: 8px; }
+    #info-panel .conn-item {
+      color: rgba(255,255,255,0.7);
+      padding: 2px 0;
+      font-size: 10px;
+    }
+    #info-panel .conn-item::before { content: "→ "; opacity: 0.4; }
+
+    /* título no canto superior esquerdo */
+    #title-area {
+      position: fixed;
+      top: 24px;
+      left: 24px;
+      z-index: 50;
+    }
+    #title-area h1 {
+      font-size: 22px;
+      font-weight: bold;
+      color: #fff;
+      letter-spacing: 1px;
+    }
+    #title-area p {
+      font-size: 13px;
+      color: #ffffff;
+      margin-top: 5px;
+      letter-spacing: 2px;
+      text-transform: uppercase;
+      opacity: 0.9;
+    }
+
+    /* canvas do fundo estrelado — fica atrás de tudo */
+    #stars-canvas {
+      position: fixed;
+      inset: 0;
+      pointer-events: none;
+      z-index: 0;
+    }
+    #svg-main { position: relative; z-index: 1; }
+  </style>
+</head>
+<body>
+
+<canvas id="stars-canvas"></canvas>
+
+<div id="title-area">
+  <h1>✦ Universo Musical</h1>
+  <p>Grafo de Influências entre Gêneros</p>
+</div>
+
+<svg id="svg-main"></svg>
+
+<div id="tooltip">
+  <div class="tip-name"></div>
+  <div class="tip-year"></div>
+  <div class="tip-desc"></div>
+</div>
+
+<div id="info-panel">
+  <h3 id="info-name"></h3>
+  <p id="info-desc"></p>
+  <div class="connections" id="info-connections"></div>
+</div>
+
+<div id="legend">
+  <h2>Universo Musical</h2>
+  <div class="subtitle">Grafo de Influências · D3.js</div>
+  <div id="legend-items"></div>
+  <div class="instructions">
+    <span>Arraste</span> nós para reorganizar<br>
+    <span>Scroll</span> para zoom · <span>Hover</span> num nó para detalhes<br>
+    Tamanho = influência relativa
+  </div>
+</div>
+
+<script>
+// lista de gêneros musicais — cada um é um "nó" do grafo
+const nodes = [
+  { id: "Blues",      group: "roots",        size: 30, year: 1903, desc: "Origem de quase tudo — soul, rock, jazz" },
+  { id: "Jazz",       group: "roots",        size: 35, year: 1910, desc: "Improvisação e liberdade harmônica" },
+  { id: "Gospel",     group: "roots",        size: 24, year: 1920, desc: "Música espiritual afro-americana" },
+  { id: "Country",    group: "roots",        size: 26, year: 1920, desc: "Folk rural americano das montanhas" },
+  { id: "Folk",       group: "roots",        size: 22, year: 1930, desc: "Tradição oral e narrativa popular" },
+  { id: "R&B",        group: "midcentury",   size: 32, year: 1940, desc: "Rhythm and Blues — eletricidade urbana" },
+  { id: "Rock'n'Roll",group: "midcentury",   size: 40, year: 1950, desc: "A fusão que mudou o mundo" },
+  { id: "Soul",       group: "midcentury",   size: 32, year: 1954, desc: "Emoção, groove e gospel eletrificado" },
+  { id: "Bossa Nova", group: "midcentury",   size: 22, year: 1958, desc: "Jazz encontra o samba brasileiro" },
+  { id: "Samba",      group: "midcentury",   size: 24, year: 1917, desc: "Raiz rítmica brasileira" },
+  { id: "Rock",       group: "modern",       size: 46, year: 1963, desc: "Revolução cultural planetária" },
+  { id: "Funk",       group: "modern",       size: 30, year: 1965, desc: "O groove que move corpos" },
+  { id: "Reggae",     group: "modern",       size: 26, year: 1968, desc: "Ritmo jamaicano e mensagem social" },
+  { id: "Metal",      group: "modern",       size: 34, year: 1970, desc: "Distorção, peso e intensidade" },
+  { id: "Disco",      group: "modern",       size: 28, year: 1974, desc: "Dancefloor e cultura LGBTQ+" },
+  { id: "Punk",       group: "modern",       size: 26, year: 1976, desc: "Rebeldia, velocidade, três acordes" },
+  { id: "Hip-Hop",    group: "contemporary", size: 46, year: 1979, desc: "Cultura das ruas — rap, beats, arte" },
+  { id: "Electronic", group: "contemporary", size: 40, year: 1980, desc: "Sintetizadores e produção digital" },
+  { id: "Pop",        group: "contemporary", size: 44, year: 1982, desc: "Música popular global e comercial" },
+  { id: "House",      group: "contemporary", size: 32, year: 1984, desc: "Chicago dança na madrugada" },
+  { id: "Grunge",     group: "contemporary", size: 28, year: 1987, desc: "Seattle chove distorção e angústia" },
+  { id: "Techno",     group: "contemporary", size: 30, year: 1988, desc: "Detroit futurista e industrial" },
+  { id: "Indie",      group: "contemporary", size: 30, year: 1989, desc: "Independente, autêntico, alternativo" },
+  { id: "Trap",       group: "current",      size: 36, year: 2003, desc: "Hi-hats rápidos e baixos pesados" },
+  { id: "K-Pop",      group: "current",      size: 38, year: 1992, desc: "Pop sul-coreano de alcance global" },
+  { id: "EDM",        group: "current",      size: 36, year: 2000, desc: "Electronic Dance Music de festival" },
+  { id: "Lo-fi",      group: "current",      size: 26, year: 2010, desc: "Estética nostálgica para estudar/relaxar" },
+  { id: "Phonk",      group: "current",      size: 28, year: 2012, desc: "Memphis rap reinterpretado para drift" },
+  { id: "Afrobeats",  group: "current",      size: 30, year: 2010, desc: "África Ocidental domina as paradas" },
+];
+
+// lista de conexões entre gêneros — indica quem influenciou quem
+const links = [
+  { source: "Blues",       target: "Jazz" },
+  { source: "Blues",       target: "R&B" },
+  { source: "Blues",       target: "Rock'n'Roll" },
+  { source: "Jazz",        target: "Bossa Nova" },
+  { source: "Jazz",        target: "Soul" },
+  { source: "Jazz",        target: "Electronic" },
+  { source: "Gospel",      target: "Soul" },
+  { source: "Gospel",      target: "R&B" },
+  { source: "Gospel",      target: "Hip-Hop" },
+  { source: "Samba",       target: "Bossa Nova" },
+  { source: "Samba",       target: "Afrobeats" },
+  { source: "R&B",         target: "Soul" },
+  { source: "R&B",         target: "Hip-Hop" },
+  { source: "R&B",         target: "Funk" },
+  { source: "R&B",         target: "Pop" },
+  { source: "Rock'n'Roll", target: "Rock" },
+  { source: "Rock'n'Roll", target: "Country" },
+  { source: "Rock'n'Roll", target: "Punk" },
+  { source: "Country",     target: "Folk" },
+  { source: "Folk",        target: "Indie" },
+  { source: "Folk",        target: "Country" },
+  { source: "Rock",        target: "Metal" },
+  { source: "Rock",        target: "Punk" },
+  { source: "Rock",        target: "Grunge" },
+  { source: "Rock",        target: "Indie" },
+  { source: "Rock",        target: "Pop" },
+  { source: "Soul",        target: "Funk" },
+  { source: "Soul",        target: "Disco" },
+  { source: "Soul",        target: "R&B" },
+  { source: "Funk",        target: "Hip-Hop" },
+  { source: "Funk",        target: "Disco" },
+  { source: "Funk",        target: "Afrobeats" },
+  { source: "Disco",       target: "House" },
+  { source: "Disco",       target: "Electronic" },
+  { source: "Disco",       target: "Pop" },
+  { source: "Disco",       target: "Techno" },
+  { source: "Punk",        target: "Grunge" },
+  { source: "Punk",        target: "Indie" },
+  { source: "Punk",        target: "Metal" },
+  { source: "Electronic",  target: "House" },
+  { source: "Electronic",  target: "Techno" },
+  { source: "Electronic",  target: "EDM" },
+  { source: "Electronic",  target: "Lo-fi" },
+  { source: "House",       target: "EDM" },
+  { source: "House",       target: "Techno" },
+  { source: "Techno",      target: "EDM" },
+  { source: "Hip-Hop",     target: "Trap" },
+  { source: "Hip-Hop",     target: "Lo-fi" },
+  { source: "Hip-Hop",     target: "K-Pop" },
+  { source: "Hip-Hop",     target: "Afrobeats" },
+  { source: "Hip-Hop",     target: "Phonk" },
+  { source: "Pop",         target: "K-Pop" },
+  { source: "Pop",         target: "EDM" },
+  { source: "Reggae",      target: "Hip-Hop" },
+  { source: "Reggae",      target: "Afrobeats" },
+  { source: "Trap",        target: "Phonk" },
+  { source: "Trap",        target: "Lo-fi" },
+  { source: "Metal",       target: "Grunge" },
+];
+
+// cor e nome de exibição de cada era musical
+const groupMeta = {
+  roots:        { color: "#FF6B6B", label: "Raízes  (1900–1940)" },
+  midcentury:   { color: "#FFD93D", label: "Meio Século  (1940–1960)" },
+  modern:       { color: "#6BCB77", label: "Era Moderna  (1960–1980)" },
+  contemporary: { color: "#4EC9C4", label: "Contemporâneo  (1980–2000)" },
+  current:      { color: "#A855F7", label: "Atual  (2000+)" },
+};
+
+// desenha estrelinhas aleatórias no fundo para dar sensação de universo
+(function drawStars() {
+  const canvas = document.getElementById("stars-canvas");
+  canvas.width = window.innerWidth;
+  canvas.height = window.innerHeight;
+  const ctx = canvas.getContext("2d");
+  const N = 280;
+  for (let i = 0; i < N; i++) {
+    const x = Math.random() * canvas.width;
+    const y = Math.random() * canvas.height;
+    const r = Math.random() * 1.2;
+    const alpha = Math.random() * 0.6 + 0.1;
+    ctx.beginPath();
+    ctx.arc(x, y, r, 0, Math.PI * 2);
+    ctx.fillStyle = `rgba(255,255,255,${alpha})`;
+    ctx.fill();
+  }
+})();
+
+// cria os itens coloridos da legenda dinamicamente a partir dos dados
+const legendItems = document.getElementById("legend-items");
+Object.entries(groupMeta).forEach(([key, meta]) => {
+  const div = document.createElement("div");
+  div.className = "legend-item";
+  div.innerHTML = `
+    <div class="legend-dot" style="background:${meta.color};box-shadow:0 0 6px ${meta.color}66"></div>
+    <span>${meta.label}</span>
+  `;
+  legendItems.appendChild(div);
+});
+
+// seleciona o SVG principal e pega o tamanho da tela
+const svg = d3.select("#svg-main");
+const W = window.innerWidth, H = window.innerHeight;
+
+// "defs" é onde ficam efeitos visuais reutilizáveis, como o brilho dos nós
+const defs = svg.append("defs");
+
+// cria um filtro de brilho (glow) para cada era — faz os círculos parecerem iluminados
+Object.entries(groupMeta).forEach(([key, meta]) => {
+  const glow = defs.append("filter").attr("id", `glow-${key}`).attr("x", "-50%").attr("y", "-50%").attr("width", "200%").attr("height", "200%");
+  glow.append("feGaussianBlur").attr("stdDeviation", "4").attr("result", "blur");
+  const merge = glow.append("feMerge");
+  merge.append("feMergeNode").attr("in", "blur");
+  merge.append("feMergeNode").attr("in", "SourceGraphic");
+});
+
+// agrupa tudo dentro de um "container" para que o zoom mova tudo junto
+const container = svg.append("g").attr("class", "container");
+const linkGroup = container.append("g").attr("class", "links"); // grupo das linhas
+const nodeGroup  = container.append("g").attr("class", "nodes"); // grupo dos círculos
+
+// configura o zoom — permite aproximar (scroll) e arrastar o fundo para navegar
+const zoom = d3.zoom()
+  .scaleExtent([0.2, 4])
+  .on("zoom", e => container.attr("transform", e.transform));
+svg.call(zoom);
+
+// simulação de física — os nós se repelem e as linhas os atraem, formando o grafo
+const sim = d3.forceSimulation(nodes)
+  .force("link", d3.forceLink(links).id(d => d.id).distance(d => {
+    // gêneros de épocas mais distantes ficam mais separados no grafo
+    return 80 + Math.abs((d.source.year || 1960) - (d.target.year || 1960)) * 0.4;
+  }).strength(0.4))
+  .force("charge", d3.forceManyBody().strength(-320))
+  .force("center", d3.forceCenter(W / 2, H / 2))
+  .force("collision", d3.forceCollide(d => d.size + 10))
+  .alphaDecay(0.02);
+
+// desenha as linhas curvas entre os gêneros
+const linkSel = linkGroup.selectAll(".link")
+  .data(links)
+  .join("path")
+  .attr("class", "link")
+  .attr("stroke", d => {
+    // pega a cor do gênero de destino para colorir a linha
+    const sc = groupMeta[d.source.group]?.color || "#fff";
+    const tc = groupMeta[d.target.group]?.color || "#fff";
+    return sc === tc ? sc : tc;
+  });
+
+// cria um grupo para cada gênero (vai conter o círculo e o texto)
+const nodeSel = nodeGroup.selectAll(".node")
+  .data(nodes)
+  .join("g")
+  .attr("class", "node");
+
+// anel externo de brilho — só visual, dá profundidade ao círculo
+nodeSel.append("circle")
+  .attr("r", d => d.size + 8)
+  .attr("fill", "none")
+  .attr("stroke", d => groupMeta[d.group].color)
+  .attr("stroke-opacity", 0.15)
+  .attr("stroke-width", 6);
+
+// círculo principal do nó — tamanho varia conforme a influência do gênero
+const circles = nodeSel.append("circle")
+  .attr("r", d => d.size)
+  .attr("fill", d => {
+    const c = groupMeta[d.group].color;
+    return d3.color(c) ? d3.color(c).darker(1.5) : "#111";
+  })
+  .attr("stroke", d => groupMeta[d.group].color)
+  .attr("stroke-width", 2)
+  .attr("filter", d => `url(#glow-${d.group})`);
+
+// nome do gênero escrito dentro do círculo
+nodeSel.append("text")
+  .text(d => d.id)
+  .attr("text-anchor", "middle")
+  .attr("dy", "0.35em")
+  .attr("fill", d => groupMeta[d.group].color);
+
+// quadtree é uma estrutura que divide o espaço em quadrantes
+// usada para achar rapidamente qual nó está próximo do mouse
+let qt = d3.quadtree()
+  .x(d => d.x)
+  .y(d => d.y)
+  .addAll(nodes);
+
+// "tick" é chamado a cada passo da simulação — atualiza posições na tela
+sim.on("tick", () => {
+  qt = d3.quadtree().x(d => d.x).y(d => d.y).addAll(nodes); // atualiza a posição dos nós no quadtree
+  linkSel.attr("d", d => {
+    const dx = d.target.x - d.source.x;
+    const dy = d.target.y - d.source.y;
+    const dr = Math.sqrt(dx * dx + dy * dy) * 1.5;
+    return `M${d.source.x},${d.source.y}A${dr},${dr} 0 0,1 ${d.target.x},${d.target.y}`;
+  });
+  nodeSel.attr("transform", d => `translate(${d.x},${d.y})`);
+});
+
+// guarda qual nó está em destaque no momento
+let activeNode = null;
+
+// destaca o nó passado e esmaece tudo que não está conectado a ele
+function highlightNode(d) {
+  if (activeNode === d) return;
+  activeNode = d;
+
+  const connectedIds = new Set([d.id]);
+  links.forEach(l => {
+    if (l.source.id === d.id) connectedIds.add(l.target.id);
+    if (l.target.id === d.id) connectedIds.add(l.source.id);
+  });
+
+  nodeSel.selectAll("circle:nth-child(2)")
+    .classed("faded", nd => !connectedIds.has(nd.id));
+  nodeSel.selectAll("text")
+    .classed("faded", nd => !connectedIds.has(nd.id));
+
+  linkSel
+    .classed("highlighted", l => l.source.id === d.id || l.target.id === d.id)
+    .classed("faded", l => l.source.id !== d.id && l.target.id !== d.id);
+
+  // aumenta o círculo do nó selecionado com animação suave
+  nodeSel.filter(nd => nd.id === d.id)
+    .select("circle:nth-child(2)")
+    .transition().duration(200)
+    .attr("r", d.size * 1.35);
+
+  nodeSel.filter(nd => nd.id !== d.id)
+    .select("circle:nth-child(2)")
+    .transition().duration(200)
+    .attr("r", nd => nd.size);
+
+  // preenche o painel lateral com as informações do gênero
+  const neighbours = links
+    .filter(l => l.source.id === d.id || l.target.id === d.id)
+    .map(l => l.source.id === d.id ? l.target.id : l.source.id);
+  document.getElementById("info-name").textContent = d.id + " (" + d.year + ")";
+  document.getElementById("info-desc").textContent = d.desc;
+  const connDiv = document.getElementById("info-connections");
+  connDiv.innerHTML = "";
+  neighbours.forEach(n => {
+    const p = document.createElement("div");
+    p.className = "conn-item";
+    p.textContent = n;
+    connDiv.appendChild(p);
+  });
+  document.getElementById("info-panel").classList.add("visible");
+}
+
+function clearHighlight() {
+  activeNode = null;
+  nodeSel.selectAll("circle:nth-child(2)")
+    .classed("faded", false)
+    .transition().duration(200)
+    .attr("r", d => d.size);
+  nodeSel.selectAll("text").classed("faded", false);
+  linkSel.classed("highlighted", false).classed("faded", false);
+  document.getElementById("info-panel").classList.remove("visible");
+}
+
+// permite arrastar os nós com o mouse
+const drag = d3.drag()
+  .on("start", (event, d) => {
+    if (!event.active) sim.alphaTarget(0.3).restart();
+    d.fx = d.x; d.fy = d.y;
+    highlightNode(d);
+  })
+  .on("drag", (event, d) => {
+    d.fx = event.x; d.fy = event.y;
+  })
+  .on("end", (event, d) => {
+    if (!event.active) sim.alphaTarget(0);
+    d.fx = null; d.fy = null;
+  });
+
+nodeSel.call(drag);
+
+// detecta o movimento do mouse e usa o quadtree para achar o nó mais próximo
+const tooltip = document.getElementById("tooltip");
+
+svg.on("mousemove", function(event) {
+  const [mx, my] = d3.pointer(event);
+  const transform = d3.zoomTransform(svg.node());
+  const [wx, wy] = transform.invert([mx, my]);
+
+  const radius = 60;
+  const found = qt.find(wx, wy, radius);
+
+  if (found) {
+    highlightNode(found);
+    tooltip.style.opacity = "1";
+    tooltip.style.left = (mx + 18) + "px";
+    tooltip.style.top = (my - 10) + "px";
+    tooltip.querySelector(".tip-name").textContent = found.id;
+    tooltip.querySelector(".tip-year").textContent = "Desde " + found.year;
+    tooltip.querySelector(".tip-desc").textContent = found.desc;
+    tooltip.querySelector(".tip-name").style.color = groupMeta[found.group].color;
+  } else {
+    tooltip.style.opacity = "0";
+    if (activeNode) clearHighlight();
+  }
+});
+
+svg.on("mouseleave", () => {
+  tooltip.style.opacity = "0";
+});
+
+// clique no fundo vazio remove qualquer destaque
+svg.on("click", function(event) {
+  if (event.target === svg.node()) clearHighlight();
+});
+
+// animação de entrada — os nós aparecem um a um ao carregar a página
+nodeSel
+  .style("opacity", 0)
+  .transition()
+  .duration(600)
+  .delay((d, i) => i * 40)
+  .style("opacity", 1);
+
+linkSel
+  .style("opacity", 0)
+  .transition()
+  .duration(800)
+  .delay(300)
+  .style("opacity", 1);
+
+// quando a janela muda de tamanho, recalcula o centro do grafo
+window.addEventListener("resize", () => {
+  const nw = window.innerWidth, nh = window.innerHeight;
+  sim.force("center", d3.forceCenter(nw / 2, nh / 2));
+  sim.alpha(0.3).restart();
+  const canvas = document.getElementById("stars-canvas");
+  canvas.width = nw; canvas.height = nh;
+});
+</script>
+</body>
+</html>
