@@ -1,4 +1,4 @@
-# ✦ Universo Musical — Grafo de Influências
+# ✦ Universo Musical: Grafo de Influências
 
 Visualização interativa de dados desenvolvida com **D3.js**, representando as influências entre gêneros musicais ao longo da história.
 
@@ -27,7 +27,7 @@ Os gêneros são agrupados e coloridos por era:
 
 ## Como usar
 
-Abra o arquivo `index.html` diretamente no navegador — nenhuma instalação é necessária.
+Abra o arquivo `index.html` diretamente no navegador. Nenhuma instalação é necessária.
 
 | Interação | O que faz |
 |-----------|-----------|
